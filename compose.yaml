@@ -1,0 +1,43 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: inbox
+      POSTGRES_USER: inbox
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes: ["mail:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U inbox -d inbox"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+  ollama:
+    image: ollama/ollama
+    volumes: ["models:/root/.ollama"]
+  models:
+    image: ollama/ollama
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        until ollama list >/dev/null 2>&1; do sleep 2; done
+        ollama pull nomic-embed-text
+        ollama pull qwen2.5:3b
+  app:
+    build: .
+    ports: ["127.0.0.1:8081:8081"]
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD}
+      INBOX_PASSWORD: ${INBOX_PASSWORD:?Set INBOX_PASSWORD in .env}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+      models: {condition: service_completed_successfully}
+volumes:
+  mail: {}
+  models: {}
